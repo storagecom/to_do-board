@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>To-do board</title>
+<style>
+:root{color-scheme:light;--bg:#e9eef2;--card:#fff;--ink:#17242f;--muted:#566774;--line:#c9d4dc;--accent:#0b6e75;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111a21;--card:#1b2730;--ink:#e6eef3;--muted:#9db0bd;--line:#334450;--accent:#5cc6cb;--on:#08262a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:2rem 1rem}
+h1{margin:0 0 1rem}
+form,nav,li{display:flex;gap:.5rem;align-items:center}
+input[type=text]{flex:1;min-width:0;padding:.6rem;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px}
+button{font:inherit;padding:.5rem .8rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
+.primary,nav button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+nav{margin:1rem 0}
+ul{list-style:none;padding:0;margin:0}
+li{background:var(--card);padding:.6rem;border-bottom:1px solid var(--line)}
+li span{flex:1;min-width:0;overflow-wrap:anywhere}
+li.done span{text-decoration:line-through;color:var(--muted)}
+input[type=checkbox]{width:1.2rem;height:1.2rem;accent-color:var(--accent)}
+.note{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>To-do board</h1>
+  <form id="form">
+    <input type="text" id="input" placeholder="What needs doing?" aria-label="New task" maxlength="200" required>
+    <button class="primary">Add task</button>
+  </form>
+  <nav id="filters" aria-label="Filter tasks">
+    <button data-filter="all">All</button>
+    <button data-filter="active">Active</button>
+    <button data-filter="done">Done</button>
+  </nav>
+  <ul id="list"></ul>
+  <p class="note" id="status"></p>
+</main>
+<script>
+const KEY = 'todo-board-tasks';
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const list = document.getElementById('list');
+const filters = document.getElementById('filters');
+const statusText = document.getElementById('status');
+
+let tasks = load();
+let filter = 'all';
+let editingId = null;
+
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem(KEY));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(tasks));
+  } catch {
+    console.warn('Could not save tasks');
+  }
+}
+
+function button(label, action) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.dataset.action = action;
+  return b;
+}
+
+function render() {
+  list.textContent = '';
+  const visible = tasks.filter(t =>
+    filter === 'all' || (filter === 'done') === t.done);
+
+  for (const task of visible) {
+    const li = document.createElement('li');
+    li.dataset.id = task.id;
+    li.classList.toggle('done', task.done);
+
+    if (task.id === editingId) {
+      const field = document.createElement('input');
+      field.type = 'text';
+      field.value = task.text;
+      field.maxLength = 200;
+      field.setAttribute('aria-label', 'Edit task');
+      li.append(field, button('Save', 'save'), button('Cancel', 'cancel'));
+    } else {
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = task.done;
+      check.setAttribute('aria-label', 'Done: ' + task.text);
+      const span = document.createElement('span');
+      span.textContent = task.text; // textContent prevents HTML injection
+      li.append(check, span, button('Edit', 'edit'), button('Delete', 'delete'));
+    }
+    list.append(li);
+  }
+
+  for (const b of filters.children) {
+    b.setAttribute('aria-pressed', b.dataset.filter === filter);
+  }
+
+  const left = tasks.filter(t => !t.done).length;
+  statusText.textContent = visible.length
+    ? `${left} task${left === 1 ? '' : 's'} left`
+    : 'No tasks here.';
+
+  list.querySelector('input[type=text]')?.focus();
+}
+
+function update() {
+  save();
+  render();
+}
+
+function finishEdit(li) {
+  const text = li.querySelector('input').value.trim();
+  if (!text) return;
+  tasks.find(t => t.id === li.dataset.id).text = text;
+  editingId = null;
+  update();
+}
+
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  tasks.push({ id: Date.now().toString(), text, done: false });
+  input.value = '';
+  if (filter === 'done') filter = 'all';
+  update();
+});
+
+// Event delegation: one listener handles every task
+list.addEventListener('click', e => {
+  const action = e.target.dataset.action;
+  if (!action) return;
+  const li = e.target.closest('li');
+  if (action === 'save') return finishEdit(li);
+  if (action === 'edit') editingId = li.dataset.id;
+  if (action === 'cancel') editingId = null;
+  if (action === 'delete') tasks = tasks.filter(t => t.id !== li.dataset.id);
+  update();
+});
+
+list.addEventListener('change', e => {
+  if (e.target.type !== 'checkbox') return;
+  const id = e.target.closest('li').dataset.id;
+  tasks.find(t => t.id === id).done = e.target.checked;
+  update();
+});
+
+list.addEventListener('keydown', e => {
+  if (e.target.type !== 'text') return;
+  if (e.key === 'Enter') finishEdit(e.target.closest('li'));
+  if (e.key === 'Escape') { editingId = null; render(); }
+});
+
+filters.addEventListener('click', e => {
+  if (!e.target.dataset.filter) return;
+  filter = e.target.dataset.filter;
+  editingId = null;
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
